@@ -1,0 +1,11 @@
+@page "/Account/AccessDenied"
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+
+<PageTitle>Access denied</PageTitle>
+
+<h1>Access denied</h1>
+
+<p>Your account doesn’t have permission to open this page.</p>
+
+<a class="btn btn-primary" href="/">Back to home</a>

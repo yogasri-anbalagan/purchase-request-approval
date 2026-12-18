@@ -1,0 +1,3 @@
+namespace PurchaseApproval.Application.PurchaseRequests.ListPendingApprovals;
+
+public sealed record ListPendingApprovalsQuery(string ApproverId);

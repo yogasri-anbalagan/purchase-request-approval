@@ -1,0 +1,32 @@
+﻿@page "/"
+@using Microsoft.AspNetCore.Components.Authorization
+
+<PageTitle>Purchase Approval</PageTitle>
+
+<h1>Purchase Approval</h1>
+
+<AuthorizeView Roles="Requester">
+    <p>Create a purchase request or check the status of your existing requests.</p>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-primary" href="/purchase-requests/create">
+            New purchase request
+        </a>
+        <a class="btn btn-outline-primary" href="/purchase-requests">
+            My purchase requests
+        </a>
+    </div>
+</AuthorizeView>
+
+<AuthorizeView Roles="Approver">
+    <p>Review purchase requests assigned to you.</p>
+    <a class="btn btn-primary" href="/purchase-requests/approvals">
+        Pending approvals
+    </a>
+</AuthorizeView>
+
+<AuthorizeView>
+    <NotAuthorized>
+        <p>Sign in to create a purchase request or review assigned approvals.</p>
+        <a class="btn btn-primary" href="/login">Sign in</a>
+    </NotAuthorized>
+</AuthorizeView>

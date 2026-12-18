@@ -1,0 +1,82 @@
+@page "/purchase-requests"
+@using Microsoft.Extensions.DependencyInjection
+@using PurchaseApproval.Application.PurchaseRequests.ListMine
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@attribute [Authorize(Roles = "Requester")]
+@inject IServiceScopeFactory ScopeFactory
+
+<PageTitle>My purchase requests</PageTitle>
+
+<h1>My purchase requests</h1>
+
+<a class="btn btn-primary mb-3" href="/purchase-requests/create">
+    New purchase request
+</a>
+
+@if (_requests is null)
+{
+    <p role="status">Loading requests…</p>
+}
+else if (_requests.Count == 0)
+{
+    <p>You haven’t created any purchase requests yet.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th scope="col">Item</th>
+                    <th scope="col">Estimated cost (RM)</th>
+                    <th scope="col">Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var request in _requests)
+                {
+                    <tr>
+                        <td>
+                            <a href="@($"/purchase-requests/{request.Id}")">
+                                @request.ItemName
+                            </a>
+                        </td>
+                        <td>@request.EstimatedCost.ToString("N2")</td>
+                        <td>@request.Status</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = null!;
+
+    private IReadOnlyList<PurchaseRequestListItem>? _requests;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthenticationStateTask).User;
+        var requesterId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        if (user.Identity?.IsAuthenticated != true ||
+            !user.IsInRole("Requester") ||
+            string.IsNullOrWhiteSpace(requesterId))
+        {
+            _requests = Array.Empty<PurchaseRequestListItem>();
+            return;
+        }
+
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        var handler = scope.ServiceProvider
+            .GetRequiredService<ListMyPurchaseRequestsQueryHandler>();
+
+        _requests = await handler.HandleAsync(
+            new ListMyPurchaseRequestsQuery(requesterId),
+            CancellationToken.None);
+    }
+}

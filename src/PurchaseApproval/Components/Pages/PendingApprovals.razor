@@ -1,0 +1,82 @@
+@page "/purchase-requests/approvals"
+@using Microsoft.Extensions.DependencyInjection
+@using PurchaseApproval.Application.PurchaseRequests.ListPendingApprovals
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@attribute [Authorize(Roles = "Approver")]
+@inject IServiceScopeFactory ScopeFactory
+
+<PageTitle>Pending approvals</PageTitle>
+
+<h1>Pending approvals</h1>
+<p>Assigned to @_approverName</p>
+
+@if (_requests is null)
+{
+    <p role="status">Loading pending approvals…</p>
+}
+else if (_requests.Count == 0)
+{
+    <p>There are no requests waiting for your approval.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th scope="col">Item</th>
+                    <th scope="col">Requested by</th>
+                    <th scope="col">Estimated cost (RM)</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var request in _requests)
+                {
+                    <tr>
+                        <td>
+                            <a href="@($"/purchase-requests/{request.Id}/review")">
+                                @request.ItemName
+                            </a>
+                        </td>
+                        <td>@request.RequesterId</td>
+                        <td>@request.EstimatedCost.ToString("N2")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = null!;
+
+    private string? _approverName;
+    private IReadOnlyList<PendingApprovalListItem>? _requests;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthenticationStateTask).User;
+        var approverId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        if (user.Identity?.IsAuthenticated != true ||
+            !user.IsInRole("Approver") ||
+            string.IsNullOrWhiteSpace(approverId))
+        {
+            _requests = Array.Empty<PendingApprovalListItem>();
+            return;
+        }
+
+        _approverName = user.Identity.Name;
+
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        var handler = scope.ServiceProvider
+            .GetRequiredService<ListPendingApprovalsQueryHandler>();
+
+        _requests = await handler.HandleAsync(
+            new ListPendingApprovalsQuery(approverId),
+            CancellationToken.None);
+    }
+}

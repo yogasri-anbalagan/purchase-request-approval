@@ -1,0 +1,200 @@
+@page "/purchase-requests/{Id:guid}"
+@rendermode InteractiveServer
+@using PurchaseApproval.Application.PurchaseRequests.Submit
+@using PurchaseApproval.Domain
+@using Microsoft.Extensions.DependencyInjection
+@using PurchaseApproval.Application.PurchaseRequests.GetById
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@attribute [Authorize(Roles = "Requester,Approver")]
+@inject IServiceScopeFactory ScopeFactory
+
+<PageTitle>Purchase request details</PageTitle>
+
+<h1>Purchase request details</h1>
+
+@if (_loading)
+{
+    <p role="status">Loading request…</p>
+}
+else if (_request is { } request)
+{
+    <dl>
+        <dt>Item</dt>
+        <dd>@request.ItemName</dd>
+
+        <dt>Estimated cost</dt>
+        <dd>RM @request.EstimatedCost.ToString("N2")</dd>
+
+        <dt>Status</dt>
+        <dd>@request.Status</dd>
+
+        <dt>Requester</dt>
+        <dd>@request.RequesterId</dd>
+
+        <dt>Assigned approver</dt>
+        <dd>@request.ApproverId</dd>
+
+        @if (request.RejectionReason is { } reason)
+        {
+            <dt>Rejection reason</dt>
+            <dd>@reason</dd>
+        }
+    </dl>
+    <h2 class="h4 mt-4">Workflow history</h2>
+
+    @if (request.History.Count == 0)
+    {
+        <p>No workflow actions have been recorded for this request.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th scope="col">Time (UTC)</th>
+                        <th scope="col">Changed by</th>
+                        <th scope="col">Status change</th>
+                        <th scope="col">Reason</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var entry in request.History)
+                    {
+                        <tr>
+                            <td>@entry.OccurredAtUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                            <td>@entry.ActorId</td>
+                            <td>
+                                @(entry.PreviousStatus is { } previous
+                                    ? $"{previous} → {entry.NewStatus}"
+                                    : $"Created as {entry.NewStatus}")
+                            </td>
+                            <td>@(entry.Reason ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (request.Status == PurchaseRequestStatus.Draft && _canSubmit)
+    {
+        <button type="button"
+                class="btn btn-primary"
+                disabled="@_submitting"
+                @onclick="SubmitAsync">
+            @(_submitting ? "Submitting…" : "Submit for approval")
+        </button>
+    }
+
+    @if (_submitMessage is { } message)
+    {
+        <p class="mt-3" role="status">@message</p>
+    }
+}
+else
+{
+    <p>The purchase request is unavailable.</p>
+}
+
+<a href="/purchase-requests/create">Create a purchase request</a>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = null!;
+
+    private bool _canSubmit;
+    private bool _submitting;
+    private string? _submitMessage;
+
+    private async Task SubmitAsync()
+    {
+        if (_submitting)
+        {
+            return;
+        }
+
+        var user = (await AuthenticationStateTask).User;
+        var actorId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        if (user.Identity?.IsAuthenticated != true ||
+            !user.IsInRole("Requester") ||
+            string.IsNullOrWhiteSpace(actorId))
+        {
+            _submitMessage = "Sign in as a requester to submit this purchase request.";
+            return;
+        }
+
+        _submitting = true;
+        _submitMessage = null;
+
+        try
+        {
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var handler = scope.ServiceProvider
+                .GetRequiredService<SubmitPurchaseRequestCommandHandler>();
+
+            var submitted = await handler.HandleAsync(
+                new SubmitPurchaseRequestCommand(Id, actorId),
+                CancellationToken.None);
+
+            if (!submitted)
+            {
+                _submitMessage = "The purchase request is unavailable.";
+                return;
+            }
+
+            await LoadRequestAsync();
+            _submitMessage = "Request submitted for approval.";
+        }
+        catch (InvalidOperationException)
+        {
+            _submitMessage = "The request could not be submitted. Refresh and check its status.";
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private bool _loading = true;
+    private GetPurchaseRequestResult? _request;
+    protected override Task OnParametersSetAsync() => LoadRequestAsync();
+    private async Task LoadRequestAsync()
+    {
+        _loading = true;
+        _request = null;
+        _canSubmit = false;
+
+        try
+        {
+            var user = (await AuthenticationStateTask).User;
+            var actorId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+
+            if (user.Identity?.IsAuthenticated != true ||
+                string.IsNullOrWhiteSpace(actorId))
+            {
+                return;
+            }
+
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var handler = scope.ServiceProvider
+                .GetRequiredService<GetPurchaseRequestQueryHandler>();
+
+            _request = await handler.HandleAsync(
+                new GetPurchaseRequestQuery(Id, actorId),
+                CancellationToken.None);
+
+            _canSubmit = user.IsInRole("Requester") &&
+                        _request?.RequesterId == actorId;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

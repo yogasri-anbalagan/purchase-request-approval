@@ -1,0 +1,132 @@
+@page "/purchase-requests/create"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.Extensions.DependencyInjection
+@using PurchaseApproval.Application.PurchaseRequests.Create
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@attribute [Authorize(Roles = "Requester")]
+@inject IServiceScopeFactory ScopeFactory
+
+<PageTitle>New purchase request</PageTitle>
+
+<h1>New purchase request</h1>
+
+<p>Requester: @_requesterName</p>
+<p>Assigned approver: Demo manager</p>
+
+<EditForm Model="_form" OnValidSubmit="SaveDraftAsync">
+    <DataAnnotationsValidator />
+
+    <div class="mb-3">
+        <label for="item-name" class="form-label">Item name</label>
+        <InputText id="item-name" class="form-control" @bind-Value="_form.ItemName" />
+        <ValidationMessage For="@(() => _form.ItemName)" />
+    </div>
+
+    <div class="mb-3">
+        <label for="estimated-cost" class="form-label">Estimated cost (RM)</label>
+        <InputNumber id="estimated-cost"
+                     class="form-control"
+                     step="0.01"
+                     @bind-Value="_form.EstimatedCost" />
+        <ValidationMessage For="@(() => _form.EstimatedCost)" />
+    </div>
+
+    <button type="submit" class="btn btn-primary" disabled="@_saving">
+        @(_saving ? "Saving…" : "Save draft")
+    </button>
+</EditForm>
+
+@if (_saveError is { } error)
+{
+    <p class="text-danger" role="alert">@error</p>
+}
+
+@if (_createdRequestId is Guid requestId)
+{
+    <p class="mt-3" role="status">
+        Draft saved. Request ID: @requestId
+    </p>
+
+    <a class="btn btn-outline-primary"
+       href="@($"/purchase-requests/{requestId}")">
+        View purchase request
+    </a>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = null!;
+
+    private string? _requesterName;
+    private string? _saveError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthenticationStateTask).User;
+        _requesterName = user.Identity?.Name;
+    }
+    private const string DemoApproverId = "demo-manager";
+
+    private DraftForm _form = new();
+    private Guid? _createdRequestId;
+    private bool _saving;
+
+    private async Task SaveDraftAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _saveError = null;
+
+        var user = (await AuthenticationStateTask).User;
+        var requesterId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        if (user.Identity?.IsAuthenticated != true ||
+            !user.IsInRole("Requester") ||
+            string.IsNullOrWhiteSpace(requesterId))
+        {
+            _saveError = "Sign in as a requester to save a draft.";
+            return;
+        }
+
+        _saving = true;
+        _createdRequestId = null;
+
+        try
+        {
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var handler = scope.ServiceProvider
+                .GetRequiredService<CreatePurchaseRequestCommandHandler>();
+
+            var command = new CreatePurchaseRequestCommand(
+                _form.ItemName,
+                _form.EstimatedCost,
+                requesterId,
+                DemoApproverId);
+
+            _createdRequestId = await handler.HandleAsync(
+                command, CancellationToken.None);
+
+            _form = new DraftForm();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private sealed class DraftForm
+    {
+        [Required(ErrorMessage = "Enter an item name.")]
+        public string ItemName { get; set; } = "";
+
+        [Range(typeof(decimal), "0.01", "79228162514264337593543950335",
+            ErrorMessage = "Enter a cost of at least RM 0.01.")]
+        public decimal EstimatedCost { get; set; }
+    }
+}

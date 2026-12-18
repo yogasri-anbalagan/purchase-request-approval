@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PurchaseApproval.Application/PurchaseApproval.Application.csproj" />
+    <Project Path="src/PurchaseApproval.Domain/PurchaseApproval.Domain.csproj" />
+    <Project Path="src/PurchaseApproval.Infrastructure/PurchaseApproval.Infrastructure.csproj" />
+    <Project Path="src/PurchaseApproval/PurchaseApproval.csproj" />
+  </Folder>
+  <Folder Name="/src/test/">
+    <Project Path="src/test/PurchaseApproval.Domain.Tests/PurchaseApproval.Domain.Tests.csproj" />
+    <Project Path="src/test/PurchaseApproval.Infrastructure.Tests/PurchaseApproval.Infrastructure.Tests.csproj" />
+  </Folder>
+</Solution>
